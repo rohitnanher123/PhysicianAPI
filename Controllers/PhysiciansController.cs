@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Distributed;
 using PhysicianAPI.Models;
 using PhysicianAPI.Repositories;
@@ -9,6 +10,7 @@ using System.Text.Json;
 
 namespace PhysicianAPI.Controllers
 {
+    [EnableRateLimiting("PhysicianPolicy")]
     [Route("api/[controller]")]
     [ApiController]
     public class PhysiciansController : ControllerBase
@@ -95,10 +97,15 @@ namespace PhysicianAPI.Controllers
             {
                 var create = await _repository.CreateAsync(physician);
 
+                await _cache.RemoveAsync("Physicians:all");
+                _logger.LogInformation(
+    "REDIS CACHE INVALIDATED: Physician list cache removed after create");
                 return CreatedAtAction(
             nameof(GetById),
             new { id = create.Id },
             create);
+
+            
             }
             catch (Microsoft.Data.SqlClient.SqlException ex)
        when (ex.Number == 2601 || ex.Number == 2627)
@@ -189,7 +196,11 @@ namespace PhysicianAPI.Controllers
 
                 if (!updated)
                     return NotFound(new { message = "Physician not found." });
+                await _cache.RemoveAsync("Physicians:all");
+                await _cache.RemoveAsync($"physician:{id}");
 
+                _logger.LogInformation(
+                    "REDIS CACHE INVALIDATED: Physician {Id} updated", id);
                 return NoContent();
             }
             catch (Microsoft.Data.SqlClient.SqlException ex)
@@ -213,7 +224,11 @@ namespace PhysicianAPI.Controllers
 
                 if (!deleted)
                     return NotFound(new { message = "Physician not found." });
+                await _cache.RemoveAsync("Physicians:all");
+                await _cache.RemoveAsync($"physician:{id}");
 
+                _logger.LogInformation(
+                    "REDIS CACHE INVALIDATED: Physician {Id} deleted", id);
                 return NoContent();
             }
             catch (Exception)
